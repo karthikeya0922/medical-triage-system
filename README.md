@@ -334,5 +334,4 @@ This project is developed for educational, research, and demonstration purposes.
 
 **Built with ❤️ for saving lives through AI innovation**
 
-*Personal Project - Advancing Healthcare through AI Technology*#   m e d i c a l - t r i a g e - s y s t e m  
- 
+*Personal Project - Advancing Healthcare through AI Technology*#
