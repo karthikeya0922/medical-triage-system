@@ -1,0 +1,52 @@
+/* Custom styles to complement Tailwind CSS CDN */
+
+/* Fluid Typography System */
+html {
+  font-size: 14px;
+}
+
+@media (min-width: 640px) {
+  html {
+    font-size: 15px;
+  }
+}
+
+@media (min-width: 768px) {
+  html {
+    font-size: 16px;
+  }
+}
+
+@media (min-width: 1024px) {
+  html {
+    font-size: 17px;
+  }
+}
+
+@media (min-width: 1280px) {
+  html {
+    font-size: 18px;
+  }
+}
+
+/* Smooth font rendering */
+* {
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* Legacy classes for backward compatibility */
+.metric-card {
+  @apply bg-white rounded-lg shadow-md p-6 border border-gray-200;
+}
+
+.esi-badge {
+  @apply px-3 py-1 rounded-full text-white font-semibold text-sm;
+}
+
+/* ESI Level colors from config */
+.bg-esi-1 { background-color: #FF0000; }
+.bg-esi-2 { background-color: #FF6600; }
+.bg-esi-3 { background-color: #FFCC00; }
+.bg-esi-4 { background-color: #99CC00; }
+.bg-esi-5 { background-color: #00CC00; }
