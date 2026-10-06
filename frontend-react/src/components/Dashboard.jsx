@@ -50,6 +50,7 @@ const Dashboard = () => {
     { name: 'Level 4 - Less Urgent', value: stats.esi_distribution.level_4, color: '#99CC00' },
     { name: 'Level 5 - Non-Urgent', value: stats.esi_distribution.level_5, color: '#00CC00' },
   ]
+  const esiTotal = esiData.reduce((sum, item) => sum + item.value, 0)
 
   const waitTimeData = [
     { hour: 0, waitTime: 15 }, { hour: 6, waitTime: 20 }, { hour: 12, waitTime: 35 },
@@ -152,25 +153,47 @@ const Dashboard = () => {
       {/* Charts */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         <div className="bg-white rounded-lg shadow-md p-6">
-          <h3 className="text-lg font-semibold text-gray-800 mb-4">ESI Level Distribution</h3>
-          <ResponsiveContainer width="100%" height={300}>
-            <PieChart>
-              <Pie
-                data={esiData}
-                cx="50%"
-                cy="50%"
-                innerRadius={60}
-                outerRadius={120}
-                paddingAngle={5}
-                dataKey="value"
-              >
-                {esiData.map((entry, index) => (
-                  <Cell key={`cell-${index}`} fill={entry.color} />
-                ))}
-              </Pie>
-              <Tooltip />
-            </PieChart>
-          </ResponsiveContainer>
+          <h3 className="text-lg font-semibold text-gray-800">ESI Level Distribution</h3>
+          <p className="text-sm text-gray-500 mb-4">Patients currently waiting</p>
+          <div className="relative">
+            <ResponsiveContainer width="100%" height={300}>
+              <PieChart>
+                {esiTotal > 0 ? (
+                  <Pie
+                    data={esiData}
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={60}
+                    outerRadius={120}
+                    paddingAngle={5}
+                    dataKey="value"
+                  >
+                    {esiData.map((entry, index) => (
+                      <Cell key={`cell-${index}`} fill={entry.color} />
+                    ))}
+                  </Pie>
+                ) : (
+                  // Placeholder ring so the card isn't blank when nobody is waiting
+                  <Pie
+                    data={[{ value: 1 }]}
+                    cx="50%"
+                    cy="50%"
+                    innerRadius={60}
+                    outerRadius={120}
+                    dataKey="value"
+                    isAnimationActive={false}
+                  >
+                    <Cell fill="#E5E7EB" />
+                  </Pie>
+                )}
+                {esiTotal > 0 && <Tooltip />}
+              </PieChart>
+            </ResponsiveContainer>
+            <div className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none">
+              <span className="text-3xl font-bold text-gray-800">{esiTotal}</span>
+              <span className="text-xs text-gray-500">{esiTotal > 0 ? 'waiting' : 'No patients waiting'}</span>
+            </div>
+          </div>
           <div className="mt-4 space-y-2">
             {esiData.map((item, index) => (
               <div key={index} className="flex items-center text-sm">
