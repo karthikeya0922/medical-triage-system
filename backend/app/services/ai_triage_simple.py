@@ -106,9 +106,10 @@ class SimpleAITriageEngine:
 
             # Add specific reasoning based on individual model components
             if hasattr(self.model, 'estimators_'):
-                rf_pred = self.model.estimators_[0].predict(features_scaled)[0]
-                xgb_pred = self.model.estimators_[1].predict(features_scaled)[0]
-                lr_pred = self.model.estimators_[2].predict(features_scaled)[0]
+                # Sub-estimators predict label-encoded classes (0-4); map back to ESI levels
+                rf_pred = self.model.classes_[self.model.estimators_[0].predict(features_scaled)[0]]
+                xgb_pred = self.model.classes_[self.model.estimators_[1].predict(features_scaled)[0]]
+                lr_pred = self.model.classes_[self.model.estimators_[2].predict(features_scaled)[0]]
 
                 reasoning.append(f"Model consensus: RF={rf_pred}, XGB={xgb_pred}, LR={lr_pred}")
 
