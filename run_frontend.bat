@@ -2,7 +2,7 @@
 echo Starting Emergency Triage System Frontend...
 echo.
 
-cd frontend
-streamlit run app.py --server.port 8501
+cd frontend-react
+npm run dev
 
 pause

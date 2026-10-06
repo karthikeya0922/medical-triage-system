@@ -153,7 +153,7 @@ async def health_check():
                 "voice_service": "ready",
                 "websocket": "active"
             },
-            "timestamp": mongo_config.client.admin.command('serverStatus')['localTime'].isoformat()
+            "timestamp": (await mongo_config.client.admin.command('serverStatus'))['localTime'].isoformat()
         }
 
     except Exception as e:
