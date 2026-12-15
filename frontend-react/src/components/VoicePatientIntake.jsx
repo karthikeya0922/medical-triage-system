@@ -1,23 +1,47 @@
 import { useState, useEffect, useRef } from 'react'
-import { Mic, MicOff, Phone, PhoneOff, Volume2, User, Clock, CheckCircle, AlertCircle } from 'lucide-react'
+import { Link } from 'react-router-dom'
+import { Mic, Square } from 'lucide-react'
+import { API_BASE_URL, WS_BASE_URL, tokenStorage } from '../services/api'
+import { Notice } from './ui'
+import TriageResult from './TriageResult'
+
+const FIELDS = [
+  { name: 'name', label: 'Name', required: true },
+  { name: 'age', label: 'Age', required: true },
+  { name: 'chief_complaint', label: 'Main complaint', required: true },
+  { name: 'pain_scale', label: 'Pain, 0 to 10' },
+  { name: 'bp_systolic', label: 'Systolic pressure, mmHg' },
+  { name: 'bp_diastolic', label: 'Diastolic pressure, mmHg' },
+  { name: 'heart_rate', label: 'Heart rate, bpm' },
+  { name: 'o2_saturation', label: 'Oxygen, %' },
+  { name: 'temperature', label: 'Temperature' },
+]
+
+const SAMPLE_PHRASES = [
+  'My name is John Doe and I am 35 years old',
+  'I have severe chest pain, level 8 out of 10',
+  'Blood pressure 140 over 90, heart rate 95',
+]
 
 const VoicePatientIntake = () => {
   const [isRecording, setIsRecording] = useState(false)
   const [isConnected, setIsConnected] = useState(false)
   const [sessionId, setSessionId] = useState(null)
-  const [conversationState, setConversationState] = useState('disconnected')
   const [collectedData, setCollectedData] = useState({})
   const [isProcessing, setIsProcessing] = useState(false)
   const [agentResponse, setAgentResponse] = useState('')
   const [errorMessage, setErrorMessage] = useState('')
   const [completedPatient, setCompletedPatient] = useState(null)
-  const [isPlaying, setIsPlaying] = useState(false)
 
   const mediaRecorderRef = useRef(null)
   const audioChunksRef = useRef([])
   const wsRef = useRef(null)
 
-  const API_BASE = 'http://localhost:8000/api/v1/voice-conversation'
+  const API_BASE = `${API_BASE_URL}/voice-conversation`
+  const authHeaders = () => ({
+    'Content-Type': 'application/json',
+    Authorization: `Bearer ${tokenStorage.get()}`
+  })
 
   useEffect(() => {
     return () => {
@@ -39,18 +63,16 @@ const VoicePatientIntake = () => {
       // Start conversation session
       const response = await fetch(`${API_BASE}/conversations/start`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        }
+        headers: authHeaders()
       })
 
       if (!response.ok) {
-        throw new Error(`Failed to start conversation: ${response.statusText}`)
+        const body = await response.json().catch(() => ({}))
+        throw new Error(body.detail || response.statusText)
       }
 
       const result = await response.json()
       setSessionId(result.session_id)
-      setConversationState('connected')
       setIsConnected(true)
 
       // Initialize WebSocket connection
@@ -58,19 +80,23 @@ const VoicePatientIntake = () => {
 
     } catch (error) {
       console.error('Failed to start voice conversation:', error)
-      setErrorMessage(`Failed to start conversation: ${error.message}`)
+      setErrorMessage(
+        error.message.includes('API key not configured')
+          ? 'Voice intake is not set up: the server has no ElevenLabs API key. Register the patient with the form instead.'
+          : `Could not start the conversation. ${error.message}`
+      )
     } finally {
       setIsProcessing(false)
     }
   }
 
   const initializeWebSocket = (sessionId) => {
-    const wsUrl = `ws://localhost:8000/api/v1/voice-conversation/conversations/${sessionId}/ws`
+    // Browsers can't send headers on WebSockets, so the token goes in the query string
+    const wsUrl = `${WS_BASE_URL}/voice-conversation/conversations/${sessionId}/ws?token=${encodeURIComponent(tokenStorage.get() || '')}`
     wsRef.current = new WebSocket(wsUrl)
 
     wsRef.current.onopen = () => {
       console.log('WebSocket connected')
-      setConversationState('ready')
 
       // Start the conversation with the agent
       wsRef.current.send(JSON.stringify({
@@ -86,7 +112,6 @@ const VoicePatientIntake = () => {
     wsRef.current.onclose = () => {
       console.log('WebSocket disconnected')
       setIsConnected(false)
-      setConversationState('disconnected')
     }
 
     wsRef.current.onerror = (error) => {
@@ -101,7 +126,6 @@ const VoicePatientIntake = () => {
     switch (data.type) {
       case 'conversation_started':
         if (data.success) {
-          setConversationState('active')
           setAgentResponse('Hello! I\'m your triage assistant. Let\'s collect your information.')
         } else {
           setErrorMessage('Failed to start conversation with agent')
@@ -122,7 +146,6 @@ const VoicePatientIntake = () => {
       case 'conversation_completed':
         if (data.success) {
           setCompletedPatient(data.patient_data)
-          setConversationState('completed')
         } else {
           setErrorMessage('Failed to complete conversation')
         }
@@ -199,7 +222,13 @@ const VoicePatientIntake = () => {
     try {
       // Convert blob to base64 for WebSocket transmission
       const arrayBuffer = await audioBlob.arrayBuffer()
-      const base64Audio = btoa(String.fromCharCode(...new Uint8Array(arrayBuffer)))
+      // Convert in chunks: spreading a long recording into one call overflows the stack
+      const bytes = new Uint8Array(arrayBuffer)
+      let binary = ''
+      for (let i = 0; i < bytes.length; i += 0x8000) {
+        binary += String.fromCharCode(...bytes.subarray(i, i + 0x8000))
+      }
+      const base64Audio = btoa(binary)
 
       wsRef.current.send(JSON.stringify({
         type: 'audio_data',
@@ -220,9 +249,7 @@ const VoicePatientIntake = () => {
 
       const response = await fetch(`${API_BASE}/conversations/${sessionId}/simulate-audio`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json'
-        },
+        headers: authHeaders(),
         body: JSON.stringify({ text })
       })
 
@@ -253,262 +280,103 @@ const VoicePatientIntake = () => {
 
     setIsConnected(false)
     setSessionId(null)
-    setConversationState('disconnected')
     setCollectedData({})
     setAgentResponse('')
     setCompletedPatient(null)
   }
 
-  const getDataCompleteness = () => {
-    const requiredFields = ['name', 'age', 'chief_complaint']
-    const recommendedFields = ['bp_systolic', 'bp_diastolic', 'heart_rate', 'temperature', 'o2_saturation', 'pain_scale']
-
-    const completed = requiredFields.filter(field => collectedData[field]).length
-    const recommended = recommendedFields.filter(field => collectedData[field]).length
-
-    return {
-      required: `${completed}/${requiredFields.length}`,
-      recommended: `${recommended}/${recommendedFields.length}`,
-      canComplete: completed === requiredFields.length
-    }
-  }
-
-  const renderCollectedData = () => {
-    if (Object.keys(collectedData).length === 0) return null
-
-    return (
-      <div className="bg-blue-50 rounded-lg p-4">
-        <h4 className="font-semibold text-blue-800 mb-3">Collected Information</h4>
-        <div className="grid grid-cols-2 gap-2 text-sm">
-          {Object.entries(collectedData).map(([key, value]) => (
-            <div key={key} className="flex justify-between">
-              <span className="text-gray-600 capitalize">{key.replace('_', ' ')}:</span>
-              <span className="font-medium">{typeof value === 'boolean' ? (value ? 'Yes' : 'No') : value}</span>
-            </div>
-          ))}
-        </div>
-      </div>
-    )
-  }
+  const isFilled = (field) => collectedData[field] != null && collectedData[field] !== ''
+  const canComplete = FIELDS.filter((f) => f.required).every((f) => isFilled(f.name))
 
   if (completedPatient) {
     return (
-      <div className="max-w-4xl mx-auto">
-        <div className="bg-green-50 border border-green-200 rounded-lg p-6">
-          <div className="flex items-center mb-4">
-            <CheckCircle className="w-8 h-8 text-green-600 mr-3" />
-            <h2 className="text-2xl font-bold text-green-800">Patient Registered Successfully!</h2>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-            <div className="bg-white rounded-lg p-4">
-              <h3 className="font-semibold text-gray-800 mb-2">Patient Details</h3>
-              <p><strong>Name:</strong> {completedPatient.name}</p>
-              <p><strong>ID:</strong> {completedPatient.id}</p>
-              <p><strong>Queue Position:</strong> #{completedPatient.queue_position}</p>
-            </div>
-
-            <div className="bg-white rounded-lg p-4">
-              <h3 className="font-semibold text-gray-800 mb-2">Triage Assessment</h3>
-              <p><strong>ESI Level:</strong> {completedPatient.esi_level}</p>
-              <p><strong>Priority Score:</strong> {completedPatient.priority_score}</p>
-              <p><strong>AI Confidence:</strong> {Math.round((completedPatient.ai_confidence || 0) * 100)}%</p>
-            </div>
-
-            <div className="bg-white rounded-lg p-4">
-              <h3 className="font-semibold text-gray-800 mb-2">Next Steps</h3>
-              <p className="text-sm text-gray-600">
-                Patient has been added to the emergency queue and will be called when ready.
-              </p>
-            </div>
-          </div>
-
-          <button
-            onClick={() => {
-              setCompletedPatient(null)
-              endConversation()
-            }}
-            className="mt-4 bg-blue-600 text-white px-6 py-2 rounded-lg hover:bg-blue-700"
-          >
-            Start New Conversation
-          </button>
-        </div>
-      </div>
+      <TriageResult patient={completedPatient}>
+        <button type="button" onClick={endConversation} className="btn btn-primary">Start another conversation</button>
+        <Link to="/queue" className="btn btn-secondary">Open queue</Link>
+      </TriageResult>
     )
   }
 
+  const status = isProcessing
+    ? 'Working on it…'
+    : isRecording
+      ? 'Listening. Press again when the patient has finished.'
+      : 'Press to record the patient.'
+
   return (
-    <div className="max-w-4xl mx-auto">
-      <h1 className="text-3xl font-bold text-gray-800 mb-6">Voice Patient Intake</h1>
-
-
-      {/* Connection Status */}
-      <div className="bg-white rounded-lg shadow-md p-6 mb-6">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center space-x-3">
-            <div className={`w-3 h-3 rounded-full ${isConnected ? 'bg-green-500' : 'bg-red-500'}`}></div>
-            <span className="font-medium">
-              Status: {conversationState.charAt(0).toUpperCase() + conversationState.slice(1)}
-            </span>
-          </div>
-
-          {!isConnected ? (
-            <button
-              onClick={startVoiceConversation}
-              disabled={isProcessing}
-              className="flex items-center space-x-2 bg-green-600 text-white px-4 py-2 rounded-lg hover:bg-green-700 disabled:opacity-50"
-            >
-              <Phone className="w-4 h-4" />
-              <span>{isProcessing ? 'Connecting...' : 'Start Voice Conversation'}</span>
-            </button>
-          ) : (
-            <button
-              onClick={endConversation}
-              className="flex items-center space-x-2 bg-red-600 text-white px-4 py-2 rounded-lg hover:bg-red-700"
-            >
-              <PhoneOff className="w-4 h-4" />
-              <span>End Conversation</span>
-            </button>
-          )}
+    <div className="max-w-5xl space-y-6">
+      <div className="flex flex-wrap items-start justify-between gap-4">
+        <div>
+          <h1>Voice intake</h1>
+          <p className="mt-1 text-ink-soft">Record the patient answering questions. Details are filled in as they speak.</p>
         </div>
+        {isConnected && (
+          <button type="button" onClick={endConversation} className="btn btn-secondary">End without registering</button>
+        )}
       </div>
 
-      {/* Error Display */}
-      {errorMessage && (
-        <div className="bg-red-50 border border-red-200 rounded-lg p-4 mb-6 flex items-center">
-          <AlertCircle className="w-5 h-5 text-red-600 mr-2" />
-          <span className="text-red-700">{errorMessage}</span>
-          <button
-            onClick={() => setErrorMessage('')}
-            className="ml-auto text-red-600 hover:text-red-800"
-          >
-            ×
+      {errorMessage && <Notice onClose={() => setErrorMessage('')}>{errorMessage}</Notice>}
+
+      {!isConnected ? (
+        <section className="sheet flex flex-col items-start gap-4 sm:py-10">
+          <p className="max-w-prose">
+            You need at least the patient's name, age and main complaint. Your browser will ask to use the microphone.
+          </p>
+          <button type="button" onClick={startVoiceConversation} disabled={isProcessing} className="btn btn-primary">
+            <Mic size={18} aria-hidden="true" />
+            {isProcessing ? 'Connecting…' : 'Start conversation'}
           </button>
+        </section>
+      ) : (
+        <div className="grid items-start gap-6 lg:grid-cols-2">
+          <section className="sheet flex flex-col items-center gap-5 py-10 text-center">
+            {agentResponse && <p className="max-w-prose text-xl font-semibold">{agentResponse}</p>}
+            <button
+              type="button"
+              onClick={isRecording ? stopRecording : startRecording}
+              disabled={isProcessing}
+              aria-label={isRecording ? 'Stop recording' : 'Start recording'}
+              className={`inline-flex size-24 items-center justify-center rounded-full disabled:opacity-55 ${
+                isRecording ? 'bg-white text-ink ring-8 ring-ink' : 'bg-ink text-white hover:bg-[#22396a]'
+              }`}
+            >
+              {isRecording ? <Square size={32} fill="currentColor" /> : <Mic size={36} />}
+            </button>
+            <p role="status">{status}</p>
+          </section>
+
+          <section className="sheet">
+            <h2 className="mb-2">Patient details</h2>
+            <dl className="divide-y divide-line">
+              {FIELDS.map(({ name, label, required }) => (
+                <div key={name} className="flex items-baseline justify-between gap-4 py-2">
+                  <dt>{label}</dt>
+                  <dd className={`text-right ${isFilled(name) ? 'font-bold' : 'text-ink-soft'}`}>
+                    {isFilled(name) ? String(collectedData[name]) : required ? 'Needed' : 'Not given'}
+                  </dd>
+                </div>
+              ))}
+            </dl>
+            <button type="button" onClick={completeConversation} disabled={!canComplete} className="btn btn-primary mt-4 w-full">
+              Register patient
+            </button>
+            {!canComplete && <p className="mt-2 text-sm text-ink-soft">Name, age and main complaint are needed first.</p>}
+          </section>
         </div>
       )}
 
-      {/* Voice Controls */}
-      {isConnected && (
-        <div className="bg-white rounded-lg shadow-md p-6 mb-6">
-          <div className="flex flex-col items-center space-y-4">
-            <div className="text-center">
-              <h3 className="text-lg font-semibold mb-2">Voice Recording</h3>
-              <p className="text-gray-600">
-                {isRecording ? 'Speaking... Release to send' : 'Hold to record your voice'}
-              </p>
-            </div>
-
-            <button
-              onMouseDown={startRecording}
-              onMouseUp={stopRecording}
-              onTouchStart={startRecording}
-              onTouchEnd={stopRecording}
-              disabled={!isConnected || isProcessing}
-              className={`w-20 h-20 rounded-full flex items-center justify-center text-white text-2xl transition-all duration-200 ${
-                isRecording
-                  ? 'bg-red-600 scale-110 shadow-lg'
-                  : 'bg-blue-600 hover:bg-blue-700 shadow-md'
-              } disabled:opacity-50 disabled:cursor-not-allowed`}
-            >
-              {isRecording ? <MicOff /> : <Mic />}
-            </button>
-
-            {isProcessing && (
-              <div className="flex items-center space-x-2 text-blue-600">
-                <div className="animate-spin rounded-full h-4 w-4 border-b-2 border-blue-600"></div>
-                <span>Processing audio...</span>
-              </div>
-            )}
+      {/* Lets developers test without a microphone */}
+      {isConnected && import.meta.env.DEV && (
+        <details className="sheet">
+          <summary className="font-semibold">Developer testing</summary>
+          <div className="mt-4 flex flex-wrap gap-2">
+            {SAMPLE_PHRASES.map((phrase) => (
+              <button key={phrase} type="button" onClick={() => simulateTextInput(phrase)} className="btn btn-secondary !h-auto py-2 !whitespace-normal">
+                {phrase}
+              </button>
+            ))}
           </div>
-        </div>
-      )}
-
-      {/* Agent Response */}
-      {agentResponse && isConnected && (
-        <div className="bg-gray-50 rounded-lg p-4 mb-6">
-          <div className="flex items-center space-x-2 mb-2">
-            <Volume2 className="w-5 h-5 text-blue-600" />
-            <span className="font-medium text-gray-800">Assistant:</span>
-          </div>
-          <p className="text-gray-700">{agentResponse}</p>
-        </div>
-      )}
-
-      {/* Data Collection Progress */}
-      {isConnected && (
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 mb-6">
-          <div className="bg-white rounded-lg shadow-md p-6">
-            <h3 className="text-lg font-semibold mb-4">Collection Progress</h3>
-            <div className="space-y-3">
-              <div>
-                <div className="flex justify-between text-sm">
-                  <span>Required Fields</span>
-                  <span>{getDataCompleteness().required}</span>
-                </div>
-                <div className="w-full bg-gray-200 rounded-full h-2">
-                  <div
-                    className="bg-green-600 h-2 rounded-full"
-                    style={{ width: `${(parseInt(getDataCompleteness().required.split('/')[0]) / parseInt(getDataCompleteness().required.split('/')[1])) * 100}%` }}
-                  ></div>
-                </div>
-              </div>
-
-              <div>
-                <div className="flex justify-between text-sm">
-                  <span>Recommended Fields</span>
-                  <span>{getDataCompleteness().recommended}</span>
-                </div>
-                <div className="w-full bg-gray-200 rounded-full h-2">
-                  <div
-                    className="bg-blue-600 h-2 rounded-full"
-                    style={{ width: `${(parseInt(getDataCompleteness().recommended.split('/')[0]) / parseInt(getDataCompleteness().recommended.split('/')[1])) * 100}%` }}
-                  ></div>
-                </div>
-              </div>
-
-              {getDataCompleteness().canComplete && (
-                <button
-                  onClick={completeConversation}
-                  className="w-full bg-green-600 text-white py-2 px-4 rounded-lg hover:bg-green-700 flex items-center justify-center space-x-2"
-                >
-                  <CheckCircle className="w-4 h-4" />
-                  <span>Complete Registration</span>
-                </button>
-              )}
-            </div>
-          </div>
-
-          <div className="bg-white rounded-lg shadow-md p-6">
-            {renderCollectedData()}
-          </div>
-        </div>
-      )}
-
-      {/* Testing Panel */}
-      {isConnected && process.env.NODE_ENV === 'development' && (
-        <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
-          <h4 className="font-semibold text-yellow-800 mb-2">Testing Mode</h4>
-          <div className="space-y-2">
-            <button
-              onClick={() => simulateTextInput('My name is John Doe and I am 35 years old')}
-              className="mr-2 text-sm bg-yellow-600 text-white px-3 py-1 rounded"
-            >
-              Simulate Name & Age
-            </button>
-            <button
-              onClick={() => simulateTextInput('I have severe chest pain, level 8 out of 10')}
-              className="mr-2 text-sm bg-yellow-600 text-white px-3 py-1 rounded"
-            >
-              Simulate Complaint
-            </button>
-            <button
-              onClick={() => simulateTextInput('Blood pressure 140 over 90, heart rate 95')}
-              className="text-sm bg-yellow-600 text-white px-3 py-1 rounded"
-            >
-              Simulate Vitals
-            </button>
-          </div>
-        </div>
+        </details>
       )}
     </div>
   )

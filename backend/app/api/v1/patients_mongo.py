@@ -2,7 +2,7 @@
 Patient Management API Endpoints - MongoDB Version
 """
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Depends
 from typing import List, Optional
 from datetime import datetime
 import logging
@@ -17,6 +17,7 @@ from ...models.mongo_models import (
     QueueStatus
 )
 from ...services.ai_triage_simple import ai_triage_engine
+from ...core.security import require_admin
 from ...services.voice_service import voice_service
 from ...services.realtime_service_mongo import connection_manager
 
@@ -314,7 +315,7 @@ async def update_patient_status(patient_id: str, status: QueueStatus):
         logger.error(f"Failed to update patient status: {e}")
         raise HTTPException(status_code=500, detail=f"Failed to update status: {str(e)}")
 
-@router.delete("/{patient_id}")
+@router.delete("/{patient_id}", dependencies=[Depends(require_admin)])
 async def delete_patient(patient_id: str):
     """Delete patient (for testing purposes)"""
     try:

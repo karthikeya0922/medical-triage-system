@@ -3,7 +3,7 @@ Triage Management API Endpoints - MongoDB Version
 Updated with patient status management endpoints
 """
 
-from fastapi import APIRouter, HTTPException, Query
+from fastapi import APIRouter, HTTPException, Query, Depends
 from typing import List, Optional
 from datetime import datetime, timedelta
 import logging
@@ -19,6 +19,8 @@ from ...models.mongo_models import (
     AlertSeverity
 )
 from ...services.ai_triage_simple import ai_triage_engine
+from ...core.security import get_current_user, require_clinician
+from ...models.user import User
 
 router = APIRouter()
 logger = logging.getLogger(__name__)
@@ -28,27 +30,28 @@ async def get_queue(
     limit: int = Query(50, le=100),
     esi_level: Optional[int] = Query(None, ge=1, le=5)
 ):
-    """Get current emergency queue"""
+    """Get everyone in the department who has not been discharged"""
     try:
-        # Build query
-        query = {"status": QueueStatus.WAITING}
-        if esi_level:
-            query["esi_level"] = esi_level
-
-        # Get queue entries sorted by priority
-        queue_entries = await QueueEntry.find(
-            query,
-            limit=limit,
-            sort=[("esi_level", 1), ("priority_score", -1), ("entered_queue", 1)]
-        ).to_list()
+        # Waiting patients first, so the limit never hides them behind patients already seen
+        sort = [("esi_level", 1), ("priority_score", -1), ("entered_queue", 1)]
+        queue_entries = []
+        for statuses in (["waiting"], ["in_treatment", "completed"]):
+            remaining = limit - len(queue_entries)
+            if remaining <= 0:
+                break
+            query = {"status": {"$in": statuses}}
+            if esi_level:
+                query["esi_level"] = esi_level
+            queue_entries += await QueueEntry.find(query, limit=remaining, sort=sort).to_list()
 
         # Build response with patient details
         queue_responses = []
         for idx, entry in enumerate(queue_entries):
             patient = await Patient.get(entry.patient_id)
             if patient:
-                # Calculate wait time
-                wait_time = int((datetime.utcnow() - entry.entered_queue).total_seconds() / 60)
+                # The wait ends when treatment starts
+                wait_end = entry.treatment_started or datetime.utcnow()
+                wait_time = int((wait_end - entry.entered_queue).total_seconds() / 60)
 
                 queue_responses.append(QueueItemResponse(
                     patient_id=str(patient.id),
@@ -118,7 +121,7 @@ async def get_dashboard_stats():
         logger.error(f"Failed to get dashboard stats: {e}")
         raise HTTPException(status_code=500, detail=f"Failed to get stats: {str(e)}")
 
-@router.post("/assess/{patient_id}")
+@router.post("/assess/{patient_id}", dependencies=[Depends(require_clinician)])
 async def reassess_patient(patient_id: str):
     """Reassess patient with AI triage"""
     try:
@@ -278,7 +281,7 @@ async def get_active_alerts(limit: int = Query(20, le=50)):
         raise HTTPException(status_code=500, detail=f"Failed to get alerts: {str(e)}")
 
 @router.post("/alerts/{alert_id}/acknowledge")
-async def acknowledge_alert(alert_id: str, acknowledged_by: str = "staff"):
+async def acknowledge_alert(alert_id: str, user: User = Depends(get_current_user)):
     """Acknowledge an alert"""
     try:
         alert = await Alert.get(alert_id)
@@ -286,7 +289,7 @@ async def acknowledge_alert(alert_id: str, acknowledged_by: str = "staff"):
             raise HTTPException(status_code=404, detail="Alert not found")
 
         alert.acknowledged = True
-        alert.acknowledged_by = acknowledged_by
+        alert.acknowledged_by = user.username
         alert.acknowledged_at = datetime.utcnow()
         await alert.save()
 
@@ -338,7 +341,7 @@ async def get_performance_metrics():
         raise HTTPException(status_code=500, detail=f"Failed to get metrics: {str(e)}")
 
 @router.post("/queue/{patient_id}/start-treatment")
-async def start_patient_treatment(patient_id: str):
+async def start_patient_treatment(patient_id: str, user: User = Depends(get_current_user)):
     """Mark patient as starting treatment"""
     try:
         # Update queue entry status
@@ -348,6 +351,7 @@ async def start_patient_treatment(patient_id: str):
 
         queue_entry.status = QueueStatus.IN_TREATMENT
         queue_entry.treatment_started = datetime.utcnow()
+        queue_entry.assigned_staff = user.username
         await queue_entry.save()
 
         # Get patient for logging
@@ -367,7 +371,7 @@ async def start_patient_treatment(patient_id: str):
         logger.error(f"Failed to start treatment for patient {patient_id}: {e}")
         raise HTTPException(status_code=500, detail=f"Failed to start treatment: {str(e)}")
 
-@router.post("/queue/{patient_id}/complete-treatment")
+@router.post("/queue/{patient_id}/complete-treatment", dependencies=[Depends(require_clinician)])
 async def complete_patient_treatment(patient_id: str):
     """Mark patient treatment as completed"""
     try:
@@ -404,7 +408,7 @@ async def complete_patient_treatment(patient_id: str):
         logger.error(f"Failed to complete treatment for patient {patient_id}: {e}")
         raise HTTPException(status_code=500, detail=f"Failed to complete treatment: {str(e)}")
 
-@router.post("/queue/{patient_id}/discharge")
+@router.post("/queue/{patient_id}/discharge", dependencies=[Depends(require_clinician)])
 async def discharge_patient(patient_id: str):
     """Discharge patient and remove from queue"""
     try:

@@ -1,373 +1,198 @@
 import { useState } from 'react'
-import { Play, Users, Heart, TrendingUp, Clock, AlertTriangle } from 'lucide-react'
-import { BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, PieChart, Pie, Cell } from 'recharts'
+import { Check } from 'lucide-react'
+import { ESI, ESI_LEVELS } from '../lib/triage'
+import { EsiTag } from './ui'
+
+const Section = ({ title, children }) => (
+  <section className="sheet">
+    <h2 className="mb-4">{title}</h2>
+    {children}
+  </section>
+)
+
+const Facts = ({ items }) => (
+  <dl className="divide-y divide-line">
+    {items.map(([label, value]) => (
+      <div key={label} className="flex items-baseline justify-between gap-4 py-2">
+        <dt>{label}</dt>
+        <dd className="text-right font-bold">{value}</dd>
+      </div>
+    ))}
+  </dl>
+)
+
+const Checklist = ({ items }) => (
+  <ul className="space-y-2">
+    {items.map((item) => (
+      <li key={item} className="flex gap-3">
+        <Check size={20} className="mt-0.5 shrink-0" aria-hidden="true" />
+        {item}
+      </li>
+    ))}
+  </ul>
+)
+
+const CASUALTIES = { 1: 5, 2: 10, 3: 15, 4: 15, 5: 5 }
+const RESOURCES = [
+  { name: 'Trauma bays', used: 5, total: 5 },
+  { name: 'Operating rooms', used: 3, total: 4 },
+  { name: 'ICU beds', used: 8, total: 10 },
+  { name: 'General beds', used: 20, total: 35 },
+  { name: 'Staff called in', used: 15, total: 20 },
+]
+
+const MassCasualty = () => (
+  <div className="grid items-start gap-6 lg:grid-cols-2">
+    <Section title="50 patients by urgency">
+      <ul className="space-y-3">
+        {ESI_LEVELS.map((level) => (
+          <li key={level} className="grid grid-cols-[9rem_1fr_2rem] items-center gap-3">
+            <EsiTag level={level} showName />
+            <div className="h-4" aria-hidden="true">
+              <div className={`h-full rounded-sm ${ESI[level].bar}`} style={{ width: `${(CASUALTIES[level] / 15) * 100}%` }} />
+            </div>
+            <span className="text-right font-bold">{CASUALTIES[level]}</span>
+          </li>
+        ))}
+      </ul>
+    </Section>
+    <Section title="Triage speed">
+      <Facts items={[['Time to triage everyone', '3.2 min'], ['Patients per minute', '15.6'], ['Time saved compared with manual triage', '85%']]} />
+    </Section>
+    <Section title="Resources in use">
+      <ul className="space-y-4">
+        {RESOURCES.map(({ name, used, total }) => (
+          <li key={name}>
+            <div className="mb-1 flex justify-between gap-4">
+              <span>{name}</span>
+              <span className="font-bold">{used} of {total}</span>
+            </div>
+            <div className="h-3 rounded-sm bg-ceil" aria-hidden="true">
+              <div className="h-full rounded-sm bg-ink" style={{ width: `${(used / total) * 100}%` }} />
+            </div>
+          </li>
+        ))}
+      </ul>
+    </Section>
+    <Section title="Seen first">
+      <ul className="divide-y divide-line">
+        {[['P1001', 'Trauma'], ['P1002', 'Breathing difficulty'], ['P1008', 'Trauma'], ['P1017', 'Breathing difficulty'], ['P1021', 'Laceration']].map(
+          ([id, complaint]) => (
+            <li key={id} className="flex items-center gap-4 py-2">
+              <EsiTag level={1} />
+              <span className="font-semibold">{id}</span>
+              <span>{complaint}</span>
+            </li>
+          )
+        )}
+      </ul>
+    </Section>
+  </div>
+)
+
+const PediatricEmergency = () => (
+  <div className="grid items-start gap-6 lg:grid-cols-2">
+    <Section title="Triage decision">
+      <div className="flex items-center gap-4">
+        <EsiTag level={1} large />
+        <div>
+          <div className="text-xl font-bold">{ESI[1].name}</div>
+          <p>3-year-old with anaphylaxis. See immediately.</p>
+        </div>
+      </div>
+      <div className="mt-4">
+        <Facts items={[['Detection to alert', 'Under 5 seconds'], ['Team response', 'Under 30 seconds']]} />
+      </div>
+    </Section>
+    <Section title="Actions taken">
+      <Checklist items={['Pediatric team alerted', 'Epinephrine prepared', 'Resuscitation bay ready', 'Airway team on standby', 'Patient stabilized and moved to pediatric intensive care']} />
+    </Section>
+  </div>
+)
+
+const CrowdedDepartment = () => (
+  <div className="grid items-start gap-6 lg:grid-cols-2">
+    <Section title="Before and after">
+      <table className="w-full">
+        <thead>
+          <tr className="border-b border-line text-left">
+            <th scope="col" className="py-2 font-semibold">Measure</th>
+            <th scope="col" className="py-2 text-right font-semibold">Before</th>
+            <th scope="col" className="py-2 text-right font-semibold">After</th>
+          </tr>
+        </thead>
+        <tbody className="divide-y divide-line">
+          {[['Average wait', '95 min', '57 min'], ['Critical patient wait', '25 min', '8 min'], ['Patients seen per hour', '3.2', '5.1'], ['Satisfaction, out of 5', '2.8', '4.1']].map(
+            ([measure, before, after]) => (
+              <tr key={measure}>
+                <th scope="row" className="py-2 text-left font-normal">{measure}</th>
+                <td className="py-2 text-right text-ink-soft">{before}</td>
+                <td className="py-2 text-right font-bold">{after}</td>
+              </tr>
+            )
+          )}
+        </tbody>
+      </table>
+    </Section>
+    <Section title="Actions taken">
+      <Checklist items={['18 patients moved to urgent care', '12 patients identified for discharge', 'Beds and equipment reassigned', 'Staff assignments rebalanced']} />
+    </Section>
+  </div>
+)
+
+const SCENARIOS = [
+  {
+    id: 'mass-casualty',
+    title: 'Bus accident with 50 casualties',
+    description: 'A highway bus accident sends 50 patients at once. See how they are sorted and where they go.',
+    View: MassCasualty,
+  },
+  {
+    id: 'pediatric-emergency',
+    title: 'Child with a severe allergic reaction',
+    description: 'A 3-year-old arrives in anaphylaxis and needs a team within seconds.',
+    View: PediatricEmergency,
+  },
+  {
+    id: 'overcrowded-er',
+    title: 'Department at 120% capacity',
+    description: '80 patients are waiting at peak hours. Compare waits before and after the queue is reordered.',
+    View: CrowdedDepartment,
+  },
+]
 
 const DemoScenarios = () => {
-  const [activeDemo, setActiveDemo] = useState(null)
-  const [isRunning, setIsRunning] = useState(false)
-
-  const scenarios = [
-    {
-      id: 'mass-casualty',
-      title: 'Mass Casualty Event - Bus Accident',
-      description: 'Simulate processing 50 patients from a highway bus accident',
-      icon: Users,
-      color: 'red',
-      metrics: {
-        patients: 50,
-        timeToProcess: '3.2 minutes',
-        timeSaved: '85%',
-        critical: 5,
-        emergent: 10,
-        urgent: 15,
-        lessUrgent: 15,
-        nonUrgent: 5
-      }
-    },
-    {
-      id: 'pediatric-emergency',
-      title: 'Pediatric Emergency - Severe Allergic Reaction',
-      description: '3-year-old child with anaphylaxis requiring immediate intervention',
-      icon: Heart,
-      color: 'orange',
-      metrics: {
-        age: '3 years',
-        condition: 'Anaphylaxis',
-        esiLevel: 1,
-        responseTime: '< 30 seconds',
-        teamAlerted: 'Pediatric Emergency',
-        interventions: ['Epinephrine', 'Airway management', 'IV access']
-      }
-    },
-    {
-      id: 'overcrowded-er',
-      title: 'Overcrowded ER - System Optimization',
-      description: 'AI optimization during peak hours with 120% capacity',
-      icon: TrendingUp,
-      color: 'blue',
-      metrics: {
-        capacity: '120%',
-        waitingPatients: 80,
-        avgWaitBefore: '95 minutes',
-        avgWaitAfter: '57 minutes',
-        improvement: '40%',
-        fastTracked: 18,
-        redirected: 12
-      }
-    }
-  ]
-
-  const runDemo = async (scenarioId) => {
-    setActiveDemo(scenarioId)
-    setIsRunning(true)
-
-    // Simulate demo running
-    await new Promise(resolve => setTimeout(resolve, 2000))
-    setIsRunning(false)
-  }
-
-  const MassCasualtyDemo = () => {
-    const scenario = scenarios[0]
-    const triageData = [
-      { level: 'Level 1', count: scenario.metrics.critical, color: '#FF0000' },
-      { level: 'Level 2', count: scenario.metrics.emergent, color: '#FF6600' },
-      { level: 'Level 3', count: scenario.metrics.urgent, color: '#FFCC00' },
-      { level: 'Level 4', count: scenario.metrics.lessUrgent, color: '#99CC00' },
-      { level: 'Level 5', count: scenario.metrics.nonUrgent, color: '#00CC00' }
-    ]
-
-    const resourceData = [
-      { resource: 'Trauma Bays', allocated: 5, available: 5 },
-      { resource: 'OR Suites', allocated: 3, available: 4 },
-      { resource: 'ICU Beds', allocated: 8, available: 10 },
-      { resource: 'General Beds', allocated: 20, available: 35 },
-      { resource: 'Staff Called', allocated: 15, available: 20 }
-    ]
-
-    return (
-      <div className="space-y-6">
-        <div className="bg-red-50 border border-red-200 rounded-lg p-4">
-          <h3 className="text-lg font-semibold text-red-800 mb-2">📍 Mass Casualty Event Simulation</h3>
-          <p className="text-red-700">Location: Highway 101 - Bus accident with 50 casualties</p>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="bg-white rounded-lg shadow-md p-6">
-            <h4 className="text-lg font-semibold mb-4">Triage Summary</h4>
-            <ResponsiveContainer width="100%" height={200}>
-              <PieChart>
-                <Pie
-                  data={triageData}
-                  cx="50%"
-                  cy="50%"
-                  outerRadius={80}
-                  dataKey="count"
-                  label={({ level, count }) => `${level}: ${count}`}
-                >
-                  {triageData.map((entry, index) => (
-                    <Cell key={`cell-${index}`} fill={entry.color} />
-                  ))}
-                </Pie>
-                <Tooltip />
-              </PieChart>
-            </ResponsiveContainer>
-          </div>
-
-          <div className="bg-white rounded-lg shadow-md p-6">
-            <h4 className="text-lg font-semibold mb-4">System Performance</h4>
-            <div className="space-y-3">
-              <div className="flex justify-between">
-                <span>Total Processing Time:</span>
-                <span className="font-bold text-blue-600">{scenario.metrics.timeToProcess}</span>
-              </div>
-              <div className="flex justify-between">
-                <span>Patients per Minute:</span>
-                <span className="font-bold text-green-600">15.6</span>
-              </div>
-              <div className="flex justify-between">
-                <span>Time Saved vs Manual:</span>
-                <span className="font-bold text-green-600">{scenario.metrics.timeSaved}</span>
-              </div>
-              <div className="bg-green-100 rounded-lg p-3 mt-4">
-                <p className="text-green-800 font-semibold">✅ All 50 patients triaged successfully!</p>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div className="bg-white rounded-lg shadow-md p-6">
-          <h4 className="text-lg font-semibold mb-4">Resource Allocation</h4>
-          <ResponsiveContainer width="100%" height={300}>
-            <BarChart data={resourceData}>
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis dataKey="resource" />
-              <YAxis />
-              <Tooltip />
-              <Bar dataKey="allocated" fill="#3B82F6" name="Allocated" />
-              <Bar dataKey="available" fill="#10B981" name="Available" />
-            </BarChart>
-          </ResponsiveContainer>
-        </div>
-
-        <div className="bg-white rounded-lg shadow-md p-6">
-          <h4 className="text-lg font-semibold mb-4">Top 5 Critical Patients</h4>
-          <div className="space-y-2">
-            {['P1001 - trauma - ESI 1 (Resuscitation)', 'P1002 - breathing difficulty - ESI 1 (Resuscitation)',
-              'P1008 - trauma - ESI 1 (Resuscitation)', 'P1017 - breathing difficulty - ESI 1 (Resuscitation)',
-              'P1021 - laceration - ESI 1 (Resuscitation)'].map((patient, index) => (
-              <div key={index} className="flex items-center space-x-2 p-2 bg-red-50 rounded">
-                <span className="font-medium">{index + 1}.</span>
-                <span>{patient}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      </div>
-    )
-  }
-
-  const PediatricEmergencyDemo = () => {
-    const scenario = scenarios[1]
-
-    return (
-      <div className="space-y-6">
-        <div className="bg-red-50 border border-red-200 rounded-lg p-4">
-          <h3 className="text-lg font-semibold text-red-800 mb-2">🚨 Pediatric Emergency Response</h3>
-          <p className="text-red-700">Patient: 3-year-old child with severe anaphylaxis</p>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          <div className="bg-white rounded-lg shadow-md p-6 text-center">
-            <h4 className="text-lg font-semibold mb-4">Triage Decision</h4>
-            <div className="bg-red-600 text-white rounded-lg p-4 mb-4">
-              <div className="text-2xl font-bold">ESI LEVEL 1</div>
-              <div className="text-sm">IMMEDIATE INTERVENTION</div>
-            </div>
-            <p className="text-gray-600">Auto-escalated to highest priority</p>
-          </div>
-
-          <div className="bg-white rounded-lg shadow-md p-6 text-center">
-            <h4 className="text-lg font-semibold mb-4">Response Time</h4>
-            <div className="space-y-3">
-              <div>
-                <div className="text-sm text-gray-600">Detection to Alert</div>
-                <div className="text-2xl font-bold text-blue-600">{"< 5 seconds"}</div>
-              </div>
-              <div>
-                <div className="text-sm text-gray-600">Team Response</div>
-                <div className="text-2xl font-bold text-green-600">{"< 30 seconds"}</div>
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-white rounded-lg shadow-md p-6">
-            <h4 className="text-lg font-semibold mb-4">Actions Initiated</h4>
-            <div className="space-y-2">
-              <div className="flex items-center space-x-2">
-                <span className="text-green-600">✓</span>
-                <span>Pediatric team alerted</span>
-              </div>
-              <div className="flex items-center space-x-2">
-                <span className="text-green-600">✓</span>
-                <span>Epinephrine prepared</span>
-              </div>
-              <div className="flex items-center space-x-2">
-                <span className="text-green-600">✓</span>
-                <span>Resuscitation bay ready</span>
-              </div>
-              <div className="flex items-center space-x-2">
-                <span className="text-green-600">✓</span>
-                <span>Airway team on standby</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div className="bg-green-100 border border-green-200 rounded-lg p-4">
-          <p className="text-green-800 font-semibold">✅ Patient stabilized - transferred to PICU</p>
-        </div>
-      </div>
-    )
-  }
-
-  const OvercrowdedERDemo = () => {
-    const scenario = scenarios[2]
-
-    return (
-      <div className="space-y-6">
-        <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4">
-          <h3 className="text-lg font-semibold text-yellow-800 mb-2">⚠️ ER Optimization During Peak Hours</h3>
-          <p className="text-yellow-700">Current Status: 120% capacity - 80 patients waiting</p>
-        </div>
-
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-          <div className="bg-white rounded-lg shadow-md p-6">
-            <h4 className="text-lg font-semibold mb-4">Before AI Optimization</h4>
-            <div className="space-y-3">
-              <div className="flex justify-between">
-                <span>Average Wait:</span>
-                <span className="font-bold text-red-600">95 minutes</span>
-              </div>
-              <div className="flex justify-between">
-                <span>Critical Patient Wait:</span>
-                <span className="font-bold text-red-600">25 minutes</span>
-              </div>
-              <div className="flex justify-between">
-                <span>Patient Flow:</span>
-                <span className="font-bold text-red-600">3.2/hour</span>
-              </div>
-              <div className="flex justify-between">
-                <span>Satisfaction:</span>
-                <span className="font-bold text-red-600">2.8/5</span>
-              </div>
-            </div>
-          </div>
-
-          <div className="bg-white rounded-lg shadow-md p-6">
-            <h4 className="text-lg font-semibold mb-4">After AI Optimization</h4>
-            <div className="space-y-3">
-              <div className="flex justify-between">
-                <span>Average Wait:</span>
-                <span className="font-bold text-green-600">57 minutes ↓40%</span>
-              </div>
-              <div className="flex justify-between">
-                <span>Critical Patient Wait:</span>
-                <span className="font-bold text-green-600">8 minutes ↓68%</span>
-              </div>
-              <div className="flex justify-between">
-                <span>Patient Flow:</span>
-                <span className="font-bold text-green-600">5.1/hour ↑59%</span>
-              </div>
-              <div className="flex justify-between">
-                <span>Satisfaction:</span>
-                <span className="font-bold text-green-600">4.1/5 ↑46%</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div className="bg-white rounded-lg shadow-md p-6">
-          <h4 className="text-lg font-semibold mb-4">Optimization Actions</h4>
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-            <div className="space-y-2">
-              <div className="flex items-center space-x-2">
-                <span className="text-blue-600">•</span>
-                <span>18 patients fast-tracked to urgent care</span>
-              </div>
-              <div className="flex items-center space-x-2">
-                <span className="text-blue-600">•</span>
-                <span>12 patients identified for discharge</span>
-              </div>
-            </div>
-            <div className="space-y-2">
-              <div className="flex items-center space-x-2">
-                <span className="text-blue-600">•</span>
-                <span>Resource reallocation completed</span>
-              </div>
-              <div className="flex items-center space-x-2">
-                <span className="text-blue-600">•</span>
-                <span>Staff assignments optimized</span>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <div className="bg-green-100 border border-green-200 rounded-lg p-4">
-          <p className="text-green-800 font-semibold">✅ Queue optimized - 18 patients fast-tracked, 12 redirected to urgent care</p>
-        </div>
-      </div>
-    )
-  }
+  const [activeId, setActiveId] = useState(SCENARIOS[0].id)
+  const { title, description, View } = SCENARIOS.find((s) => s.id === activeId)
 
   return (
     <div className="space-y-6">
-      <h1 className="text-3xl font-bold text-gray-800">Demo Scenarios</h1>
-      <p className="text-gray-600">Demonstrate system capabilities with pre-configured scenarios</p>
+      <div>
+        <h1>Demo scenarios</h1>
+        <p className="mt-1 text-ink-soft">Example figures for presentations. Nothing here comes from your patient records.</p>
+      </div>
 
-      {!activeDemo && (
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {scenarios.map((scenario) => {
-            const Icon = scenario.icon
-            return (
-              <div key={scenario.id} className="bg-white rounded-lg shadow-md p-6 hover:shadow-lg transition-shadow">
-                <div className={`w-12 h-12 bg-${scenario.color}-100 rounded-lg flex items-center justify-center mb-4`}>
-                  <Icon className={`w-6 h-6 text-${scenario.color}-600`} />
-                </div>
-                <h3 className="text-lg font-semibold text-gray-800 mb-2">{scenario.title}</h3>
-                <p className="text-gray-600 text-sm mb-4">{scenario.description}</p>
-                <button
-                  onClick={() => runDemo(scenario.id)}
-                  disabled={isRunning}
-                  className={`w-full flex items-center justify-center space-x-2 px-4 py-2 bg-${scenario.color}-600 text-white rounded-lg hover:bg-${scenario.color}-700 disabled:opacity-50`}
-                >
-                  <Play size={16} />
-                  <span>{isRunning ? 'Running...' : 'Run Scenario'}</span>
-                </button>
-              </div>
-            )
-          })}
-        </div>
-      )}
+      <div className="grid gap-2 md:grid-cols-3" role="group" aria-label="Choose a scenario">
+        {SCENARIOS.map((scenario) => (
+          <button
+            key={scenario.id}
+            type="button"
+            aria-pressed={scenario.id === activeId}
+            onClick={() => setActiveId(scenario.id)}
+            className={`min-h-14 rounded-lg px-4 py-3 text-left font-semibold ${
+              scenario.id === activeId ? 'bg-ink text-white' : 'bg-ceil-deep hover:bg-white'
+            }`}
+          >
+            {scenario.title}
+          </button>
+        ))}
+      </div>
 
-      {activeDemo && (
-        <div className="space-y-6">
-          <div className="flex items-center justify-between">
-            <h2 className="text-2xl font-bold text-gray-800">
-              {scenarios.find(s => s.id === activeDemo)?.title}
-            </h2>
-            <button
-              onClick={() => setActiveDemo(null)}
-              className="px-4 py-2 bg-gray-600 text-white rounded-lg hover:bg-gray-700"
-            >
-              Back to Scenarios
-            </button>
-          </div>
-
-          {activeDemo === 'mass-casualty' && <MassCasualtyDemo />}
-          {activeDemo === 'pediatric-emergency' && <PediatricEmergencyDemo />}
-          {activeDemo === 'overcrowded-er' && <OvercrowdedERDemo />}
-        </div>
-      )}
+      <div>
+        <h2 className="sr-only">{title}</h2>
+        <p className="max-w-prose">{description}</p>
+      </div>
+      <View />
     </div>
   )
 }

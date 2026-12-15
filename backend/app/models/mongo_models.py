@@ -73,6 +73,7 @@ class Patient(Document):
     priority_score: Optional[float] = None
     ai_confidence: Optional[float] = None
     ai_reasoning: List[str] = []
+    status: Optional[str] = None  # set to "discharged" when the patient leaves
 
     # Timestamps
     created_at: datetime = Field(default_factory=datetime.utcnow)
@@ -136,6 +137,7 @@ class QueueEntry(Document):
     entered_queue: datetime = Field(default_factory=datetime.utcnow)
     treatment_started: Optional[datetime] = None
     treatment_completed: Optional[datetime] = None
+    actual_treatment_time: Optional[int] = None  # minutes
 
     class Settings:
         name = "queue_entries"

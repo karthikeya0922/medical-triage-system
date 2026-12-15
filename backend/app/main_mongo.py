@@ -3,7 +3,8 @@ MongoDB-based Emergency Triage System - Main Application
 FastAPI backend with Beanie ODM for MongoDB operations
 """
 
-from fastapi import FastAPI, HTTPException
+import os
+from fastapi import FastAPI, HTTPException, Depends
 from fastapi.middleware.cors import CORSMiddleware
 from contextlib import asynccontextmanager
 import logging
@@ -18,7 +19,10 @@ from .core.mongo_config import startup_db, shutdown_db, mongo_config
 from .models.mongo_models import Patient, QueueEntry, Alert
 
 # API routes
-from .api.v1 import patients_mongo, triage_mongo, voice_mongo, websocket, voice_conversation
+from .api.v1 import patients_mongo, triage_mongo, voice_mongo, websocket, voice_conversation, auth
+
+# Authentication
+from .core.security import get_current_user, require_admin, ensure_admin_user
 
 # Services
 from .services.realtime_service_mongo import connection_manager
@@ -40,6 +44,9 @@ async def lifespan(app: FastAPI):
         # Initialize MongoDB connection
         await startup_db()
         logger.info("MongoDB connection established")
+
+        # Make sure there is an admin account to log in with
+        await ensure_admin_user()
 
         # Create sample data if database is empty
         patient_count = await Patient.count()
@@ -73,7 +80,8 @@ app = FastAPI(
 # Configure CORS
 app.add_middleware(
     CORSMiddleware,
-    allow_origins=["*"],  # Allow all origins for development
+    # Comma-separated list in CORS_ORIGINS, e.g. "https://myapp.vercel.app"; defaults to all origins
+    allow_origins=[o.strip() for o in os.getenv("CORS_ORIGINS", "*").split(",") if o.strip()],
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
@@ -81,33 +89,47 @@ app.add_middleware(
 
 # Include API routers
 app.include_router(
+    auth.router,
+    prefix="/api/v1/auth",
+    tags=["auth"]
+)
+
+# Every router below requires a logged-in user; individual routes add role checks
+login_required = [Depends(get_current_user)]
+
+app.include_router(
     patients_mongo.router,
     prefix="/api/v1/patients",
-    tags=["patients"]
+    tags=["patients"],
+    dependencies=login_required
 )
 
 app.include_router(
     triage_mongo.router,
     prefix="/api/v1/triage",
-    tags=["triage"]
+    tags=["triage"],
+    dependencies=login_required
 )
 
 app.include_router(
     voice_mongo.router,
     prefix="/api/v1/voice",
-    tags=["voice-alerts"]
+    tags=["voice-alerts"],
+    dependencies=login_required
 )
 
 app.include_router(
     voice_conversation.router,
     prefix="/api/v1/voice-conversation",
-    tags=["voice-conversation"]
+    tags=["voice-conversation"],
+    dependencies=login_required
 )
 
 app.include_router(
     websocket.router,
     prefix="/api/v1/ws",
-    tags=["websocket"]
+    tags=["websocket"],
+    dependencies=login_required
 )
 
 # Root endpoints
@@ -160,7 +182,7 @@ async def health_check():
         logger.error(f"Health check failed: {e}")
         raise HTTPException(status_code=503, detail=f"Service unhealthy: {str(e)}")
 
-@app.get("/api/v1/dashboard/stats")
+@app.get("/api/v1/dashboard/stats", dependencies=[Depends(get_current_user)])
 async def get_dashboard_stats():
     """Get dashboard statistics - main endpoint"""
     try:
@@ -207,7 +229,7 @@ async def get_dashboard_stats():
         logger.error(f"Failed to get dashboard stats: {e}")
         raise HTTPException(status_code=500, detail=f"Failed to get stats: {str(e)}")
 
-@app.get("/api/v1/system/info")
+@app.get("/api/v1/system/info", dependencies=[Depends(get_current_user)])
 async def get_system_info():
     """Get system information"""
     try:
@@ -239,7 +261,7 @@ async def get_system_info():
         logger.error(f"Failed to get system info: {e}")
         raise HTTPException(status_code=500, detail=f"Failed to get system info: {str(e)}")
 
-@app.post("/api/v1/system/reset")
+@app.post("/api/v1/system/reset", dependencies=[Depends(require_admin)])
 async def reset_system():
     """Reset system data (for testing)"""
     try:

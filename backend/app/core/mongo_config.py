@@ -13,6 +13,7 @@ from dotenv import load_dotenv
 # Load environment variables
 load_dotenv()
 
+from ..models.user import User
 from ..models.mongo_models import (
     Patient,
     TriageAssessment,
@@ -69,7 +70,8 @@ class MongoConfig:
                     TriageAssessment,
                     QueueEntry,
                     Alert,
-                    VoiceAnnouncement
+                    VoiceAnnouncement,
+                    User
                 ]
             )
 
